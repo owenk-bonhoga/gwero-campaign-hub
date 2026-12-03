@@ -1,20 +1,21 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, useState, type CSSProperties } from "react";
-import { toast } from "sonner";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { bootstrapAdministrator, getAuthStatus, login } from "@/lib/auth.functions";
 import { getPublicBranding } from "@/lib/settings.functions";
-import { AlertCircle, CheckCircle2, Mail, ShieldCheck } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import loginCss from "@/components/login/login.css?url";
 
 export const Route = createFileRoute("/login")({
   loader: () => getPublicBranding(),
   head: ({ loaderData }) => ({
     meta: [{ title: `${String(loaderData?.["system_name"] || "Gwero OS")} · Sign in` }],
-    links: loaderData?.["icon_url"] ? [{ rel: "icon", href: String(loaderData["icon_url"]) }] : [],
+    links: [
+      { rel: "stylesheet", href: loginCss },
+      ...(loaderData?.["icon_url"] ? [{ rel: "icon", href: String(loaderData["icon_url"]) }] : []),
+    ],
   }),
   component: LoginPage,
 });
@@ -25,12 +26,10 @@ function LoginPage() {
     queryFn: () => getAuthStatus(),
   });
   const branding = Route.useLoaderData();
-  const [busy, setBusy] = useState(false);
-  const [errorMessage, setErrorMessage] = useState("");
-  const [form, setForm] = useState({ fullName: "", email: "", password: "" });
   const systemName = String(branding["system_name"] || "Gwero OS");
   const logo = String(branding["logo_url"] || "");
   const icon = String(branding["icon_url"] || logo || "/favicon.svg");
+  const customLogo = /^gwero(?: os)?$/i.test(systemName.trim()) ? "" : logo;
   useEffect(() => {
     document.title = `${systemName} · Sign in`;
     let link = document.querySelector<HTMLLinkElement>('link[rel="icon"]');
@@ -41,157 +40,175 @@ function LoginPage() {
     }
     link.href = icon;
   }, [icon, systemName]);
-  const submit = async () => {
-    setErrorMessage("");
+
+  const setup = Boolean(data?.bootstrapRequired);
+  const submitting = useRef(false);
+  const [busy, setBusy] = useState(false);
+  const [visible, setVisible] = useState(false);
+  const [error, setError] = useState("");
+  type Field = "fullName" | "email" | "password";
+  const [errors, setErrors] = useState<Partial<Record<Field, string>>>({});
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (submitting.current || isLoading) return;
+    const form = event.currentTarget;
+    const values = new FormData(form);
+    const email = String(values.get("email") || "").trim();
+    const password = String(values.get("password") || "");
+    const fullName = String(values.get("fullName") || "").trim();
+    const nextErrors: typeof errors = {};
+    if (setup && !fullName) nextErrors.fullName = "Enter your full name.";
+    if (!email) nextErrors.email = "Enter your work email.";
+    else if ((form.elements.namedItem("email") as HTMLInputElement).validity.typeMismatch)
+      nextErrors.email = "Enter a valid work email.";
+    if (!password) nextErrors.password = "Enter your password.";
+    setErrors(nextErrors);
+    setError("");
+    const firstInvalid = Object.keys(nextErrors)[0];
+    if (firstInvalid) {
+      (form.elements.namedItem(firstInvalid) as HTMLInputElement).focus();
+      return;
+    }
+
+    submitting.current = true;
     setBusy(true);
     try {
-      if (data?.bootstrapRequired) await bootstrapAdministrator({ data: form });
-      else await login({ data: { email: form.email, password: form.password } });
+      if (setup) await bootstrapAdministrator({ data: { fullName, email, password } });
+      else await login({ data: { email, password } });
       const next = new URLSearchParams(window.location.search).get("next");
-      window.location.assign(next?.startsWith("/") && !next.startsWith("//") ? next : "/");
-    } catch (error) {
-      const message = error instanceof Error ? error.message : "Sign in failed.";
-      setErrorMessage(message);
-      toast.error(message);
+      const target =
+        next?.startsWith("/") &&
+        !next.startsWith("//") &&
+        URL.canParse(next, window.location.origin)
+          ? new URL(next, window.location.origin)
+          : null;
+      window.location.assign(target?.origin === window.location.origin ? target.href : "/");
+    } catch (cause) {
+      const message = cause instanceof Error ? cause.message : "";
+      if (message === "Invalid email or password.")
+        setError("Your email or password is incorrect.");
+      else if (setup || message.startsWith("Too many login attempts."))
+        setError(message || "Please try again.");
+      else setError("Unable to sign in. Please try again.");
+      submitting.current = false;
       setBusy(false);
     }
-  };
+  }
+
+  function fieldProps(name: Field) {
+    return {
+      id: name === "fullName" ? "full-name" : name,
+      name,
+      required: true,
+      "aria-invalid": errors[name] ? true : undefined,
+      "aria-describedby": errors[name] ? name + "-error" : undefined,
+      onInput: () => {
+        if (errors[name]) setErrors((current) => ({ ...current, [name]: undefined }));
+        if (error) setError("");
+      },
+    };
+  }
+
+  function fieldError(name: Field) {
+    return (
+      errors[name] && (
+        <p className="login-field-error" id={name + "-error"}>
+          {errors[name]}
+        </p>
+      )
+    );
+  }
+
   return (
-    <main
-      className="min-h-screen bg-gradient-to-br from-primary/10 via-background to-accent/40 p-4 sm:p-8"
-      style={
-        {
-          "--primary": String(branding["primary_color"] || "#00665a"),
-          "--accent": String(branding["accent_color"] || "#dfecea"),
-          fontFamily: String(branding["font_family"] || "Roboto"),
-        } as CSSProperties
-      }
-    >
-      <div className="mx-auto grid min-h-[calc(100vh-4rem)] max-w-6xl overflow-hidden rounded-[2rem] border bg-background shadow-2xl lg:grid-cols-[1.1fr_0.9fr]">
-        <section className="hidden flex-col justify-between bg-primary p-12 text-primary-foreground lg:flex">
-          <div>
-            {logo ? (
-              <img
-                src={logo}
-                alt={systemName}
-                className="h-14 max-w-60 object-contain object-left"
-              />
-            ) : (
-              <p className="text-2xl font-black">{systemName}</p>
-            )}
-          </div>
-          <div className="max-w-lg">
-            <p className="text-4xl font-bold leading-tight">
-              Your relationships, conversations and opportunities in one place.
-            </p>
-            <div className="mt-8 grid gap-4 text-sm text-primary-foreground/85">
-              <p className="flex items-center gap-3">
-                <CheckCircle2 className="size-5" /> One shared view of every prospect and contact
-              </p>
-              <p className="flex items-center gap-3">
-                <Mail className="size-5" /> Email conversations connected to the right person
-              </p>
-              <p className="flex items-center gap-3">
-                <ShieldCheck className="size-5" /> Role-based access for your whole team
-              </p>
+    <main className="gwero-login">
+      <header className="login-brand" aria-label={systemName}>
+        <img src={customLogo || "/sign-in/wordmark.svg"} alt={customLogo ? systemName : "Gwero"} />
+        {!customLogo && (
+          <>
+            <span className="login-divider" aria-hidden="true" />
+            <span>OS</span>
+          </>
+        )}
+      </header>
+      <section className="login-panel" aria-labelledby="login-title">
+        <h1 id="login-title">{setup ? `Set up ${systemName}` : "Sign in"}</h1>
+        <p className="login-intro">
+          {setup
+            ? "Create the first administrator account. Future users are managed in Settings."
+            : "Use your Gwero work account."}
+        </p>
+        <form method="post" noValidate onSubmit={submit}>
+          {setup && (
+            <div className="login-field">
+              <Label htmlFor="full-name">Full name</Label>
+              <Input {...fieldProps("fullName")} autoComplete="name" />
+              {fieldError("fullName")}
             </div>
+          )}
+          <div className="login-field">
+            <Label htmlFor="email">Work email</Label>
+            <Input
+              {...fieldProps("email")}
+              type="email"
+              autoComplete="username"
+              autoCapitalize="none"
+              spellCheck={false}
+              placeholder="you@company.com"
+            />
+            {fieldError("email")}
           </div>
-          <p className="text-xs text-primary-foreground/60">Secure access to {systemName}</p>
-        </section>
-        <div className="grid place-items-center p-5 sm:p-12">
-          <Card className="w-full max-w-md border-0 shadow-none">
-            <CardHeader className="space-y-3">
-              {logo ? (
-                <img
-                  src={logo}
-                  alt={systemName}
-                  className="h-14 max-w-56 object-contain object-left lg:hidden"
-                />
-              ) : (
-                <div className="grid size-12 place-items-center rounded-2xl bg-primary text-lg font-black text-primary-foreground">
-                  {systemName.charAt(0)}
-                </div>
-              )}
-              <div>
-                <CardTitle className="text-2xl">
-                  {data?.bootstrapRequired
-                    ? `Set up ${systemName}`
-                    : `Welcome back to ${systemName}`}
-                </CardTitle>
-                <CardDescription className="mt-2">
-                  {data?.bootstrapRequired
-                    ? "Create the first administrator account. Future users are managed in Settings."
-                    : "Use your system account to access company and contact information."}
-                </CardDescription>
-              </div>
-            </CardHeader>
-            <CardContent className="space-y-4">
-              {errorMessage ? (
-                <div
-                  role="alert"
-                  className="flex gap-3 rounded-xl border border-destructive/25 bg-destructive/10 p-3 text-sm text-destructive"
-                >
-                  <AlertCircle className="mt-0.5 size-4 shrink-0" />
-                  <span>{errorMessage}</span>
-                </div>
-              ) : null}
-              {data?.bootstrapRequired ? (
-                <div className="space-y-2">
-                  <Label htmlFor="full-name">Full name</Label>
-                  <Input
-                    id="full-name"
-                    autoComplete="name"
-                    value={form.fullName}
-                    onChange={(e) => setForm((old) => ({ ...old, fullName: e.target.value }))}
-                  />
-                </div>
-              ) : null}
-              <div className="space-y-2">
-                <Label htmlFor="email">Email</Label>
-                <Input
-                  id="email"
-                  type="email"
-                  autoComplete="email"
-                  value={form.email}
-                  onChange={(e) => setForm((old) => ({ ...old, email: e.target.value }))}
-                />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="password">Password</Label>
-                <Input
-                  id="password"
-                  type="password"
-                  autoComplete={data?.bootstrapRequired ? "new-password" : "current-password"}
-                  value={form.password}
-                  onChange={(e) => setForm((old) => ({ ...old, password: e.target.value }))}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter") void submit();
-                  }}
-                />
-                {data?.bootstrapRequired ? (
-                  <p className="text-xs text-muted-foreground">Use at least 10 characters.</p>
-                ) : null}
-              </div>
-              <Button
-                className="w-full"
-                disabled={
-                  busy ||
-                  isLoading ||
-                  !form.email ||
-                  !form.password ||
-                  (data?.bootstrapRequired && !form.fullName)
+          <div className="login-field">
+            <Label htmlFor="password">Password</Label>
+            <div className="login-password">
+              <Input
+                {...fieldProps("password")}
+                type={visible ? "text" : "password"}
+                autoComplete={setup ? "new-password" : "current-password"}
+                placeholder="Enter your password"
+                aria-describedby={
+                  [errors.password && "password-error", setup && "password-hint"]
+                    .filter(Boolean)
+                    .join(" ") || undefined
                 }
-                onClick={() => void submit()}
+              />
+              <button
+                type="button"
+                aria-label={visible ? "Hide password" : "Show password"}
+                aria-pressed={visible}
+                aria-controls="password"
+                onClick={() => setVisible(!visible)}
               >
-                {busy
-                  ? "Please wait…"
-                  : data?.bootstrapRequired
-                    ? "Create administrator"
-                    : "Sign in"}
-              </Button>
-            </CardContent>
-          </Card>
-        </div>
+                {visible ? "Hide" : "Show"}
+              </button>
+            </div>
+            {fieldError("password")}
+            {setup && <p id="password-hint">Use at least 10 characters.</p>}
+          </div>
+          {error && (
+            <p role="alert" className="login-error">
+              {error}
+            </p>
+          )}
+          <Button
+            className="login-submit"
+            type="submit"
+            disabled={isLoading}
+            aria-disabled={busy || isLoading}
+            aria-busy={busy}
+          >
+            {busy
+              ? setup
+                ? "Creating administrator…"
+                : "Signing in…"
+              : setup
+                ? "Create administrator"
+                : "Sign in"}
+          </Button>
+        </form>
+      </section>
+      <div className="login-art">
+        <img src="/sign-in/artwork.svg" alt="" loading="lazy" />
       </div>
     </main>
   );
