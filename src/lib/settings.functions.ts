@@ -1,12 +1,9 @@
 import { validateContract } from "./input-contract";
-import { deadlineFetch } from "./request-deadline";
 import { createServerFn } from "@tanstack/react-start";
-import { getSecret, getSecretStatus, setSecret } from "./settings.server";
+import { deleteSecret, getSecret, getSecretStatus, setSecret } from "./settings.server";
 import { authMiddleware, permissionMiddleware } from "./auth.middleware";
 import { trustedServiceUrl } from "./service-url-security";
-
-const OPENAI_API_BASE_URL = "https://api.openai.com/v1";
-const OPENAI_RESPONSES_ENDPOINT = `${OPENAI_API_BASE_URL}/responses`;
+import { DEFAULT_GEMINI_MODEL, geminiText, parseGeminiJson, requestGemini } from "./gemini.server";
 
 const editableSettings = new Set([
   "system_name",
@@ -27,11 +24,10 @@ const editableSettings = new Set([
   "bidaf_organisation_id",
   "bidaf_country",
   "ai_model",
-  "ai_base_url",
   "ai_prospect_context",
 ]);
 const providerSecretKeys = new Set([
-  "openai_api_key",
+  "gemini_api_key",
   "google_oauth_client_id",
   "google_oauth_client_secret",
   "microsoft_oauth_client_id",
@@ -78,7 +74,7 @@ export const getSettingsOverview = createServerFn({ method: "GET" })
         currentUserId: context.user.id,
         canManageSettings: false,
         configured: {
-          openai: false,
+          gemini: false,
           googleId: false,
           googleSecret: false,
           microsoftId: false,
@@ -90,7 +86,7 @@ export const getSettingsOverview = createServerFn({ method: "GET" })
       };
     const db = await admin();
     const secretKeys = [
-      "openai_api_key",
+      "gemini_api_key",
       "google_oauth_client_id",
       "google_oauth_client_secret",
       "microsoft_oauth_client_id",
@@ -122,7 +118,7 @@ export const getSettingsOverview = createServerFn({ method: "GET" })
         currentUserId: context.user.id,
         canManageSettings: true,
         configured: {
-          openai: secretStatus["openai_api_key"] === "configured",
+          gemini: secretStatus["gemini_api_key"] === "configured",
           googleId: secretStatus["google_oauth_client_id"] === "configured",
           googleSecret: secretStatus["google_oauth_client_secret"] === "configured",
           microsoftId: secretStatus["microsoft_oauth_client_id"] === "configured",
@@ -146,7 +142,6 @@ export const saveSystemSettings = createServerFn({ method: "POST" })
       if (!editableSettings.has(setting_key))
         throw new Error("This setting cannot be changed here.");
       let normalizedValue = setting_value;
-      if (setting_key === "ai_base_url") normalizedValue = OPENAI_API_BASE_URL;
       if (setting_key === "bidaf_origin" && setting_value) {
         const url = trustedServiceUrl(String(setting_value), {
           label: "BidAF origin",
@@ -173,6 +168,7 @@ export const saveProviderSecrets = createServerFn({ method: "POST" })
     for (const [key, value] of Object.entries(data)) {
       if (!providerSecretKeys.has(key)) throw new Error("This secret cannot be changed here.");
       await setSecret(key, value);
+      if (key === "gemini_api_key" && value.trim()) await deleteSecret("openai_api_key");
     }
     return { ok: true };
   });
@@ -197,8 +193,8 @@ export const discoverProspects = createServerFn({ method: "POST" })
     validateContract(data, "discoverProspects"),
   )
   .handler(async ({ data }) => {
-    const apiKey = await getSecret("openai_api_key");
-    if (!apiKey) throw new Error("Add an OpenAI API key in Settings → AI & Prospecting first.");
+    const apiKey = await getSecret("gemini_api_key");
+    if (!apiKey) throw new Error("Add a Gemini API key in Settings → AI & Prospecting first.");
     const db = await admin();
     const { data: rows } = await db
       .from("system_settings")
@@ -212,79 +208,36 @@ export const discoverProspects = createServerFn({ method: "POST" })
           .data
       : null;
     const limit = Math.max(1, Math.min(25, data.limit || 10));
-    const itemProperties = {
-      company: { type: "string" },
-      website: { type: ["string", "null"] },
-      first_name: { type: ["string", "null"] },
-      last_name: { type: ["string", "null"] },
-      job_title: { type: ["string", "null"] },
-      email: { type: ["string", "null"] },
-      phone: { type: ["string", "null"] },
-      linkedin_url: { type: ["string", "null"] },
-      fit_score: { type: "integer", minimum: 0, maximum: 100 },
-      fit_reason: { type: "string" },
-      source_urls: { type: "array", items: { type: "string" } },
-    };
-    const response = await deadlineFetch(OPENAI_RESPONSES_ENDPOINT, {
-      method: "POST",
-      redirect: "error",
-      headers: { authorization: `Bearer ${apiKey}`, "content-type": "application/json" },
-      body: JSON.stringify({
-        model: String(settings["ai_model"] || "gpt-5"),
-        store: false,
-        tools: [{ type: "web_search", search_context_size: "medium" }],
-        instructions: `Research legitimate business prospects. ${String(settings["ai_prospect_context"] || "Find organizations that clearly match the offering and explain the evidence.")} Never invent contact details or URLs; use null when unverified. Return at most ${limit} matches.`,
-        input: `Search request: ${data.prompt}\nCategory: ${category ? `${category.name}. ${category.description || ""}. Offerings: ${category.offerings || ""}` : "Not specified"}`,
-        text: {
-          format: {
-            type: "json_schema",
-            name: "prospect_matches",
-            strict: true,
-            schema: {
-              type: "object",
-              additionalProperties: false,
-              required: ["prospects"],
-              properties: {
-                prospects: {
-                  type: "array",
-                  items: {
-                    type: "object",
-                    additionalProperties: false,
-                    required: Object.keys(itemProperties),
-                    properties: itemProperties,
-                  },
-                },
-              },
+    const result = await requestGemini(
+      apiKey,
+      String(settings["ai_model"] || DEFAULT_GEMINI_MODEL),
+      {
+        systemInstruction: {
+          parts: [
+            {
+              text: `Research legitimate business prospects. ${String(settings["ai_prospect_context"] || "Find organizations that clearly match the offering and explain the evidence.")} Never invent contact details or URLs; use null when unverified. Return only valid JSON with one top-level key named prospects and at most ${limit} matches. Every prospect must include company, website, first_name, last_name, job_title, email, phone, linkedin_url, fit_score, fit_reason and source_urls.`,
             },
-          },
+          ],
         },
-      }),
-    });
-    if (!response.ok) {
-      if (response.status === 401)
-        throw new Error(
-          "OpenAI rejected the configured API key. Replace it in Settings → AI & Prospecting.",
-        );
-      if (response.status === 429)
-        throw new Error("OpenAI rate limit or account quota reached. Check billing and try again.");
-      throw new Error(
-        `OpenAI prospect search failed with status ${response.status}. Check the configured model and API access.`,
-      );
-    }
-    const result = (await response.json()) as {
-      output_text?: string;
-      output?: Array<{ content?: Array<{ type: string; text?: string }> }>;
-    };
-    const outputText =
-      result.output_text ||
-      result.output
-        ?.flatMap((item) => item.content ?? [])
-        .find((item) => item.type === "output_text")?.text;
-    if (!outputText) throw new Error("OpenAI returned no prospect results.");
-    const prospects = (JSON.parse(outputText) as { prospects: AiProspect[] }).prospects.slice(
-      0,
-      limit,
+        tools: [{ googleSearch: {} }],
+        contents: [
+          {
+            role: "user",
+            parts: [
+              {
+                text: `Search request: ${data.prompt}\nCategory: ${category ? `${category.name}. ${category.description || ""}. Offerings: ${category.offerings || ""}` : "Not specified"}`,
+              },
+            ],
+          },
+        ],
+        generationConfig: { maxOutputTokens: 4096, temperature: 0.2 },
+      },
     );
+    const outputText = geminiText(result);
+    if (!outputText) throw new Error("Gemini returned no prospect results.");
+    const parsed = parseGeminiJson<{ prospects?: AiProspect[] }>(outputText);
+    if (!Array.isArray(parsed.prospects)) throw new Error("Gemini returned invalid prospect data.");
+    const prospects = parsed.prospects.slice(0, limit);
     await db.from("ai_prospect_searches").insert({
       prompt: data.prompt,
       search_context: category?.name || null,

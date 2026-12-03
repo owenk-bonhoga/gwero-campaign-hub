@@ -4,6 +4,7 @@ import { dirname, resolve } from "node:path";
 
 const ENV_KEYS: Record<string, string> = {
   openai_api_key: "OPENAI_API_KEY",
+  gemini_api_key: "GEMINI_API_KEY",
   google_oauth_client_id: "GOOGLE_OAUTH_CLIENT_ID",
   google_oauth_client_secret: "GOOGLE_OAUTH_CLIENT_SECRET",
   microsoft_oauth_client_id: "MICROSOFT_OAUTH_CLIENT_ID",
@@ -101,6 +102,12 @@ export async function setSecret(key: string, value: string) {
     },
     { onConflict: "secret_key" },
   );
+  if (error) throw new Error(error.message);
+}
+
+export async function deleteSecret(key: string) {
+  const { serverDb } = await import("./db.server");
+  const { error } = await serverDb.from("app_secrets").delete().eq("secret_key", key);
   if (error) throw new Error(error.message);
 }
 
