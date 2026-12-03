@@ -52,15 +52,14 @@ export function trustedServiceUrl(
 }
 
 export function trustedOpenAiUrl(raw: string) {
-  const candidate = /^[a-z][a-z\d+.-]*:\/\//i.test(raw.trim())
-    ? raw.trim()
-    : `https://${raw.trim()}`;
-  if (/^https:\/\/api\.openai\.com\.?(?::443)?(?:\/|$)/i.test(candidate))
-    return new URL("https://api.openai.com/v1");
-
   const url = publicHttpsUrl(raw, "AI base URL");
 
-  const allowed = new Set(configuredOrigins("AI_ALLOWED_ORIGINS"));
+  // Treat OpenAI's official API as a built-in trusted service. Compare the parsed
+  // origin instead of the raw setting so harmless URL variations cannot bypass or
+  // accidentally fail the production allowlist check.
+  if (url.origin === "https://api.openai.com") return new URL("https://api.openai.com/v1");
+
+  const allowed = new Set(["https://api.openai.com", ...configuredOrigins("AI_ALLOWED_ORIGINS")]);
   if (process.env["NODE_ENV"] === "production" && !allowed.has(url.origin))
     throw new Error("AI base URL is not approved. Add its exact origin to AI_ALLOWED_ORIGINS.");
   return url;
