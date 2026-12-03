@@ -55,8 +55,8 @@ test("service URLs reject local targets and unapproved production origins", () =
 
 test("Gemini requests stay on Google's fixed API origin", () => {
   assert.equal(
-    geminiEndpoint("gemini-2.5-flash"),
-    "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent",
+    geminiEndpoint("gemini-3.8-flash"),
+    "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent",
   );
   assert.equal(
     geminiEndpoint("https://attacker.invalid/model"),

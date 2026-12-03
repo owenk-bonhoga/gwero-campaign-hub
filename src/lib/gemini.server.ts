@@ -1,7 +1,8 @@
 import { deadlineFetch } from "./request-deadline";
 
 export const GEMINI_API_ORIGIN = "https://generativelanguage.googleapis.com";
-export const DEFAULT_GEMINI_MODEL = "gemini-2.5-flash";
+export const DEFAULT_GEMINI_MODEL = "gemini-3.8-flash";
+const SUPPORTED_GEMINI_MODELS = new Set([DEFAULT_GEMINI_MODEL, "gemini-3.5-flash-lite"]);
 
 export type GeminiPart = {
   text?: string;
@@ -22,7 +23,7 @@ export type GeminiResponse = {
 };
 
 export function geminiEndpoint(model: string) {
-  const safeModel = /^gemini-[a-z0-9._-]+$/i.test(model) ? model : DEFAULT_GEMINI_MODEL;
+  const safeModel = SUPPORTED_GEMINI_MODELS.has(model) ? model : DEFAULT_GEMINI_MODEL;
   return `${GEMINI_API_ORIGIN}/v1beta/models/${encodeURIComponent(safeModel)}:generateContent`;
 }
 

@@ -780,7 +780,9 @@ function AiTab({
   const [editing, setEditing] = useState(false);
   const [form, setForm] = useState({
     apiKey: "",
-    model: initial["ai_model"]?.startsWith("gemini-") ? initial["ai_model"] : "gemini-2.5-flash",
+    model: ["gemini-3.8-flash", "gemini-3.5-flash-lite"].includes(initial["ai_model"] || "")
+      ? initial["ai_model"]!
+      : "gemini-3.8-flash",
     context:
       initial["ai_prospect_context"] ||
       "Find organizations with a credible need for our category offerings. Prioritize verified decision makers and explain every fit with source evidence.",
@@ -845,7 +847,7 @@ function AiTab({
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  {["gemini-2.5-flash", "gemini-2.5-flash-lite"].map((model) => (
+                  {["gemini-3.8-flash", "gemini-3.5-flash-lite"].map((model) => (
                     <SelectItem key={model} value={model}>
                       {model}
                     </SelectItem>
