@@ -5,6 +5,7 @@ import {
   validCampaignTrackingToken,
 } from "../src/lib/campaign-tracking-security.ts";
 import { trustedOpenAiUrl, trustedServiceUrl } from "../src/lib/service-url-security.ts";
+import { DEFAULT_GEMINI_MODEL, geminiEndpoint } from "../src/lib/gemini.server.ts";
 
 test("service URLs reject local targets and unapproved production origins", () => {
   const oldNodeEnv = process.env["NODE_ENV"];
@@ -50,6 +51,18 @@ test("service URLs reject local targets and unapproved production origins", () =
     if (oldAllowed === undefined) delete process.env["AI_ALLOWED_ORIGINS"];
     else process.env["AI_ALLOWED_ORIGINS"] = oldAllowed;
   }
+});
+
+test("Gemini requests stay on Google's fixed API origin", () => {
+  assert.equal(
+    geminiEndpoint("gemini-2.5-flash"),
+    "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent",
+  );
+  assert.equal(
+    geminiEndpoint("https://attacker.invalid/model"),
+    geminiEndpoint(DEFAULT_GEMINI_MODEL),
+  );
+  assert.equal(geminiEndpoint("gpt-5"), geminiEndpoint(DEFAULT_GEMINI_MODEL));
 });
 
 test("campaign tracking tokens bind action, recipient and destination", () => {

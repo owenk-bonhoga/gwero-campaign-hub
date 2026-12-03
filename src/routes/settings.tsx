@@ -122,7 +122,7 @@ function SettingsPage() {
       ? activeTab
       : "email";
   const secretLabels: Record<string, string> = {
-    openai_api_key: "OpenAI API key",
+    gemini_api_key: "Gemini API key",
     google_oauth_client_id: "Google OAuth client ID",
     google_oauth_client_secret: "Google OAuth client secret",
     microsoft_oauth_client_id: "Microsoft OAuth client ID",
@@ -208,7 +208,7 @@ function SettingsPage() {
         <TabsContent value="ai">
           <AiTab
             initial={values}
-            configured={data.configured.openai}
+            configured={data.configured.gemini}
             refresh={() => qc.invalidateQueries({ queryKey: ["settings-overview"] })}
           />
         </TabsContent>
@@ -780,8 +780,7 @@ function AiTab({
   const [editing, setEditing] = useState(false);
   const [form, setForm] = useState({
     apiKey: "",
-    model: initial["ai_model"] || "gpt-5",
-    baseUrl: initial["ai_base_url"] || "https://api.openai.com/v1",
+    model: initial["ai_model"]?.startsWith("gemini-") ? initial["ai_model"] : "gemini-2.5-flash",
     context:
       initial["ai_prospect_context"] ||
       "Find organizations with a credible need for our category offerings. Prioritize verified decision makers and explain every fit with source evidence.",
@@ -793,13 +792,12 @@ function AiTab({
           group: "ai",
           values: {
             ai_model: form.model,
-            ai_base_url: form.baseUrl,
             ai_prospect_context: form.context,
           },
         },
       });
       if (form.apiKey.trim())
-        await saveProviderSecrets({ data: { openai_api_key: form.apiKey.trim() } });
+        await saveProviderSecrets({ data: { gemini_api_key: form.apiKey.trim() } });
     },
     onSuccess: () => {
       toast.success("AI settings saved.");
@@ -814,7 +812,7 @@ function AiTab({
       <CardHeader>
         <div className="flex items-center justify-between">
           <div>
-            <CardTitle>OpenAI prospect research</CardTitle>
+            <CardTitle>Google Gemini AI</CardTitle>
             <CardDescription>
               Gwero combines this permanent guide with each search request.
             </CardDescription>
@@ -831,11 +829,11 @@ function AiTab({
         <CardContent className="space-y-5">
           <div className="grid gap-5 md:grid-cols-2">
             <Field
-              label="OpenAI API key"
+              label="Gemini API key"
               type="password"
               value={form.apiKey}
               onChange={(v) => setForm((o) => ({ ...o, apiKey: v }))}
-              placeholder={configured ? "Leave blank to keep current key" : "sk-…"}
+              placeholder={configured ? "Leave blank to keep current key" : "Paste Gemini API key"}
             />
             <div className="space-y-2">
               <Label>Model</Label>
@@ -847,14 +845,7 @@ function AiTab({
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  {[
-                    "gpt-5.6-luna",
-                    "gpt-5.6-terra",
-                    "gpt-5.4-mini",
-                    "gpt-5.4",
-                    "gpt-5",
-                    "gpt-4.1-mini",
-                  ].map((model) => (
+                  {["gemini-2.5-flash", "gemini-2.5-flash-lite"].map((model) => (
                     <SelectItem key={model} value={model}>
                       {model}
                     </SelectItem>
@@ -862,11 +853,11 @@ function AiTab({
                 </SelectContent>
               </Select>
             </div>
-            <Field
-              label="API base URL"
-              value={form.baseUrl}
-              onChange={(v) => setForm((o) => ({ ...o, baseUrl: v }))}
-            />
+          </div>
+          <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950">
+            Gemini's free tier has usage limits and Google may use submitted prompts and responses
+            to improve its products. Gwero sends only data the signed-in user is permitted to
+            access.
           </div>
           <div className="space-y-2">
             <Label>Predefined research context and guardrails</Label>

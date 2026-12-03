@@ -509,7 +509,7 @@ function AiSearchDialog({
             linkedinUrl: p.linkedin_url || "",
             categoryId: categoryId || null,
           })),
-          sourceFile: "OpenAI web research",
+          sourceFile: "Gemini web research",
         },
       });
     } catch (error) {
@@ -529,7 +529,7 @@ function AiSearchDialog({
         <DialogHeader>
           <DialogTitle>AI prospect research</DialogTitle>
           <DialogDescription>
-            OpenAI searches the web using your saved guide and selected category. Review every
+            Gemini searches the web using your saved guide and selected category. Review every
             sourced match before importing it.
           </DialogDescription>
         </DialogHeader>
