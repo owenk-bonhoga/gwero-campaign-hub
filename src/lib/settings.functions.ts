@@ -3,7 +3,10 @@ import { deadlineFetch } from "./request-deadline";
 import { createServerFn } from "@tanstack/react-start";
 import { getSecret, getSecretStatus, setSecret } from "./settings.server";
 import { authMiddleware, permissionMiddleware } from "./auth.middleware";
-import { trustedOpenAiUrl, trustedServiceUrl } from "./service-url-security";
+import { trustedServiceUrl } from "./service-url-security";
+
+const OPENAI_API_BASE_URL = "https://api.openai.com/v1";
+const OPENAI_RESPONSES_ENDPOINT = `${OPENAI_API_BASE_URL}/responses`;
 
 const editableSettings = new Set([
   "system_name",
@@ -143,10 +146,7 @@ export const saveSystemSettings = createServerFn({ method: "POST" })
       if (!editableSettings.has(setting_key))
         throw new Error("This setting cannot be changed here.");
       let normalizedValue = setting_value;
-      if (setting_key === "ai_base_url" && setting_value) {
-        const url = trustedOpenAiUrl(String(setting_value));
-        normalizedValue = url.toString().replace(/\/$/, "");
-      }
+      if (setting_key === "ai_base_url") normalizedValue = OPENAI_API_BASE_URL;
       if (setting_key === "bidaf_origin" && setting_value) {
         const url = trustedServiceUrl(String(setting_value), {
           label: "BidAF origin",
@@ -203,7 +203,7 @@ export const discoverProspects = createServerFn({ method: "POST" })
     const { data: rows } = await db
       .from("system_settings")
       .select("*")
-      .in("setting_key", ["ai_model", "ai_base_url", "ai_prospect_context"]);
+      .in("setting_key", ["ai_model", "ai_prospect_context"]);
     const settings = Object.fromEntries(
       (rows ?? []).map((row) => [row.setting_key, String(row.setting_value ?? "")]),
     );
@@ -225,8 +225,7 @@ export const discoverProspects = createServerFn({ method: "POST" })
       fit_reason: { type: "string" },
       source_urls: { type: "array", items: { type: "string" } },
     };
-    const aiBase = trustedOpenAiUrl(String(settings["ai_base_url"] || "https://api.openai.com/v1"));
-    const response = await deadlineFetch(`${aiBase.toString().replace(/\/$/, "")}/responses`, {
+    const response = await deadlineFetch(OPENAI_RESPONSES_ENDPOINT, {
       method: "POST",
       redirect: "error",
       headers: { authorization: `Bearer ${apiKey}`, "content-type": "application/json" },
