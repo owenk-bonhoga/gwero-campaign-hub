@@ -778,11 +778,17 @@ function AiTab({
   refresh: () => void;
 }) {
   const [editing, setEditing] = useState(false);
+  const geminiModels = [
+    "gemini-3.1-flash-lite",
+    "gemini-3.5-flash-lite",
+    "gemini-3.6-flash",
+    "gemini-3.8-flash",
+  ];
   const [form, setForm] = useState({
     apiKey: "",
-    model: ["gemini-3.8-flash", "gemini-3.5-flash-lite"].includes(initial["ai_model"] || "")
+    model: geminiModels.includes(initial["ai_model"] || "")
       ? initial["ai_model"]!
-      : "gemini-3.8-flash",
+      : "gemini-3.1-flash-lite",
     context:
       initial["ai_prospect_context"] ||
       "Find organizations with a credible need for our category offerings. Prioritize verified decision makers and explain every fit with source evidence.",
@@ -847,7 +853,7 @@ function AiTab({
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  {["gemini-3.8-flash", "gemini-3.5-flash-lite"].map((model) => (
+                  {geminiModels.map((model) => (
                     <SelectItem key={model} value={model}>
                       {model}
                     </SelectItem>
