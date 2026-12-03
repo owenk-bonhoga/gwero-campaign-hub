@@ -27,6 +27,11 @@ Deployment verification remains paused until the repository Actions variable
 5. Hostinger installs from `package-lock.json`, runs `npm run build`, and starts with `npm start`.
    Production uses Node.js 22.
 
+If Hostinger receives a release but fails before the build while cloning the repository, treat it
+as a hosting transport failure rather than an application build failure. Keep the last completed
+release live, merge a fresh verified pull request to trigger a new deployment, and confirm the new
+commit reaches `Completed` before testing production.
+
 Local checks:
 
 ```bash
