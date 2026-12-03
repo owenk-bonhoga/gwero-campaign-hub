@@ -7,7 +7,6 @@ import { searchEverywhereServer } from "./global-search.server";
 import { validateContract } from "./input-contract";
 import { mayAccessPage } from "./page-access";
 import { deadlineFetch } from "./request-deadline";
-import { trustedOpenAiUrl } from "./service-url-security";
 import { getSecret } from "./settings.server";
 import { readAttachmentRecord } from "./attachments.server";
 import { requireAttachmentAccess } from "./attachment-access.server";
@@ -485,8 +484,10 @@ export const askGweroAssistant = createServerFn({ method: "POST" })
         String(row["setting_value"] || ""),
       ]),
     );
-    const aiBase = trustedOpenAiUrl(settings["ai_base_url"] || "https://api.openai.com/v1");
-    const endpoint = `${aiBase.toString().replace(/\/$/, "")}/responses`;
+    // Gwero AI is an OpenAI integration, so its server request always targets the
+    // official API. Keeping this endpoint out of mutable settings removes an
+    // unnecessary SSRF/allowlist failure point and makes key errors observable.
+    const endpoint = "https://api.openai.com/v1/responses";
     const tools = [
       { type: "web_search", search_context_size: "medium" },
       {
